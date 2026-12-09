@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import MagicMock, patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -21,12 +22,33 @@ for _p in (str(SCRIPTS_DIR), str(EVAL_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from comsol_mcp_interface import ComsolSimulationSpec, MockComsolMCPClient, lint_simulation_spec  # noqa: E402
+from comsol_mcp_interface import ComsolSimulationSpec, MockComsolMCPClient, audit_comsol_spec, lint_simulation_spec  # noqa: E402
 from run_mini_eval import call_openai_compatible, run_eval  # noqa: E402
 from trajectory_logger import ResearchTrajectory, append_trajectory_jsonl, summarize_trajectories_jsonl  # noqa: E402
 from verify_echem import audit_electrochemistry, convert_to_rhe  # noqa: E402
 from verify_mass_energy import audit_mass_energy  # noqa: E402
-from verl_reward_adapter import compute_score  # noqa: E402
+from verl_reward_adapter import compute_score, verify_by_domain  # noqa: E402
+
+
+def valid_comsol_payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "model_type": "pem_cell",
+        "temperature_k": 333.15,
+        "membrane_thickness_m": 1.27e-4,
+        "channel_length_m": 0.05,
+        "exchange_current_density_a_m2": 10.0,
+        "transfer_coefficient": 0.5,
+        "electrolyte_conductivity_s_m": 10.0,
+        "diffusion_coeff_m2_s": 2.0e-9,
+        "inlet_velocity_m_s": 0.05,
+        "applied_current_density_a_m2": 10000.0,
+        "mesh_elements": 20000,
+        "relative_tolerance": 1e-5,
+        "mesh_independence_checked": True,
+        "units_verified_si": True,
+    }
+    payload.update(overrides)
+    return payload
 
 
 class TestElectrochemVerify(unittest.TestCase):
@@ -68,6 +90,31 @@ class TestElectrochemVerify(unittest.TestCase):
         self.assertFalse(report.passed)
         self.assertEqual(report.score, 0.0)
         self.assertTrue(any(b.code == "BLOCKER_FE_CLOSURE_EXCEEDS_100" for b in report.blockers))
+
+    def test_echem_nested_or_unknown_inputs_fail_closed(self) -> None:
+        attacks = [
+            {"temperature_K": 353.15, "electrodes": {"reference_electrode": "RHE"}},
+            {},
+            {"unrecognized_claim": 123},
+        ]
+        for payload in attacks:
+            with self.subTest(payload=payload):
+                report = audit_electrochemistry(
+                    payload, required_checks=["rhe_conversion", "fe_closure"]
+                )
+                self.assertFalse(report.passed)
+                self.assertEqual(report.verdict, "FAIL")
+                self.assertEqual(report.score, 0.0)
+                blocker = next(b for b in report.blockers if b.code == "BLOCKER_MISSING_REQUIRED_CHECKS")
+                self.assertIn("missing_checks", blocker.evidence)
+                self.assertIn("recognized_top_level_keys", blocker.evidence)
+
+    def test_echem_requires_at_least_one_check_without_required_list(self) -> None:
+        report = audit_electrochemistry({"temperature_k": 298.15, "ph": 7.0})
+        self.assertFalse(report.passed)
+        self.assertEqual(report.score, 0.0)
+        self.assertEqual(report.executed_checks, [])
+        self.assertTrue(any(b.code == "BLOCKER_MISSING_REQUIRED_CHECKS" for b in report.blockers))
 
     def test_rhe_conversion_mismatch_triggers_blocker(self) -> None:
         report = audit_electrochemistry(
@@ -181,6 +228,18 @@ class TestElectrochemVerify(unittest.TestCase):
         )
         self.assertTrue(report.passed)
         self.assertEqual(report.verdict, "PASS")
+        self.assertIn("pem_energy", report.executed_checks)
+        self.assertIn("water_stoichiometry", report.executed_checks)
+
+    def test_pem_energy_warning_alone_cannot_pass_and_required_water_is_enforced(self) -> None:
+        report = audit_mass_energy(
+            {"process_type": "pem", "h2_output_kg_per_h": 10.0, "water_input_kg_per_h": 100.0},
+            required_checks=["water_stoichiometry"],
+        )
+        self.assertFalse(report.passed)
+        self.assertEqual(report.score, 0.0)
+        blocker = next(b for b in report.blockers if b.code == "BLOCKER_MISSING_REQUIRED_CHECKS")
+        self.assertIn("pem_energy", blocker.evidence["missing_checks"])
 
     def test_ptl_saf_perpetual_motion_and_carbon_imbalance_blocked(self) -> None:
         report = audit_mass_energy(
@@ -210,19 +269,31 @@ class TestElectrochemVerify(unittest.TestCase):
         )
         self.assertTrue(report.passed)
         self.assertEqual(report.verdict, "PASS")
+        self.assertEqual(
+            set(report.executed_checks), {"carbon_balance", "hydrogen_balance", "energy_balance"}
+        )
+
+    def test_ptl_saf_output_only_cannot_pass_with_empty_computed(self) -> None:
+        report = audit_mass_energy({"process_type": "ptl_saf", "saf_output_kg_per_h": 250.0})
+        self.assertFalse(report.passed)
+        self.assertEqual(report.score, 0.0)
+        self.assertEqual(report.computed, {})
+        self.assertTrue(any(b.code == "BLOCKER_MISSING_REQUIRED_CHECKS" for b in report.blockers))
+
+    def test_ptl_saf_required_balances_are_enforced(self) -> None:
+        report = audit_mass_energy(
+            {"process_type": "ptl_saf", "saf_output_kg_per_h": 250.0, "co2_input_kg_per_h": 900.0},
+            required_checks=["carbon_balance", "hydrogen_balance", "energy_balance"],
+        )
+        self.assertFalse(report.passed)
+        blocker = next(b for b in report.blockers if b.code == "BLOCKER_MISSING_REQUIRED_CHECKS")
+        self.assertEqual(blocker.evidence["missing_checks"], ["energy_balance", "hydrogen_balance"])
 
     # --- 3. COMSOL L2 lint & Mock MCP Client tests ---
 
     def test_comsol_lint_blocks_invalid_alpha_and_boiling(self) -> None:
         spec = ComsolSimulationSpec.from_dict(
-            {
-                "model_type": "pem_cell",
-                "temperature_k": 395.0,
-                "pressurized": False,
-                "transfer_coefficient": 1.2,
-                "mesh_elements": 10000,
-                "relative_tolerance": 1e-5,
-            }
+            valid_comsol_payload(temperature_k=395.0, pressurized=False, transfer_coefficient=1.2, mesh_elements=10000)
         )
         report = lint_simulation_spec(spec)
         self.assertFalse(report.passed)
@@ -231,27 +302,39 @@ class TestElectrochemVerify(unittest.TestCase):
         self.assertIn("BLOCKER_INVALID_TRANSFER_COEFF", codes)
 
     def test_comsol_mock_mcp_client_runs_valid_spec(self) -> None:
-        spec = ComsolSimulationSpec.from_dict(
-            {
-                "model_type": "pem_cell",
-                "temperature_k": 333.15,
-                "membrane_thickness_m": 1.27e-4,
-                "channel_length_m": 0.05,
-                "exchange_current_density_a_m2": 10.0,
-                "transfer_coefficient": 0.5,
-                "electrolyte_conductivity_s_m": 10.0,
-                "diffusion_coeff_m2_s": 2.0e-9,
-                "inlet_velocity_m_s": 0.05,
-                "applied_current_density_a_m2": 10000.0,
-                "mesh_elements": 20000,
-                "relative_tolerance": 1e-5,
-                "mesh_independence_checked": True,
-            }
-        )
+        spec = ComsolSimulationSpec.from_dict(valid_comsol_payload())
         res = MockComsolMCPClient().run_simulation(spec)
         self.assertTrue(res["is_mock"])
         self.assertTrue(res["converged"])
         self.assertGreater(res["metrics"]["predicted_cell_voltage_v"], 1.229)
+
+    def test_comsol_nested_missing_and_invalid_fields_fail_closed_without_peclet(self) -> None:
+        nested = {"model": {"temperature_k": 333.15}, "transport": {"diffusion_coeff_m2_s": 1e-9}}
+        for payload in (nested, {}, {**valid_comsol_payload(), "mesh_elements": "20000"}):
+            with self.subTest(payload=payload):
+                report = audit_comsol_spec(payload, ["comsol_spec"])
+                self.assertFalse(report.passed)
+                self.assertEqual(report.verdict, "FAIL")
+                self.assertEqual(report.score, 0.0)
+                self.assertEqual(report.computed, {})
+                blocker = next(b for b in report.blockers if b.code == "BLOCKER_MISSING_REQUIRED_SIM_FIELDS")
+                self.assertIn("missing_fields", blocker.evidence)
+                self.assertIn("invalid_fields", blocker.evidence)
+
+    def test_verifier_dispatch_and_reward_adapter_forward_required_checks(self) -> None:
+        nested = '{"experiment":{"reaction":"CO","faradaic_efficiencies_pct":{"CO":90,"H2":10}}}'
+        direct = verify_by_domain("electrochemistry", json.loads(nested), ["fe_closure", "overpotential"])
+        reward = compute_score(
+            "electrochemistry",
+            nested,
+            extra_info={"domain": "electrochemistry", "required_checks": ["fe_closure", "overpotential"]},
+        )
+        self.assertFalse(direct["passed"])
+        self.assertFalse(reward["passed"])
+        self.assertIn(
+            "BLOCKER_MISSING_REQUIRED_CHECKS",
+            {b["code"] for b in reward["diagnostics"]["blockers"]},
+        )
 
     # --- 4. verl RLVR Reward Adapter & Trajectory Logger tests ---
 
@@ -297,19 +380,23 @@ class TestElectrochemVerify(unittest.TestCase):
             loaded = json.loads(out_report.read_text(encoding="utf-8"))
             self.assertEqual(loaded["final_pass_rate"], 1.0)
 
-    @patch("openai.OpenAI")
-    def test_openai_sdk_adapter_returns_chat_content_and_closes_client(self, openai_client: MagicMock) -> None:
+    def test_openai_sdk_adapter_returns_chat_content_and_closes_client_without_sdk_installed(self) -> None:
+        fake_openai = ModuleType("openai")
+        fake_openai.APIStatusError = type("APIStatusError", (Exception,), {})
+        openai_client = MagicMock()
+        fake_openai.OpenAI = openai_client
         client = openai_client.return_value
         client.chat.completions.create.return_value.choices = [
             MagicMock(message=MagicMock(content="hello"))
         ]
 
-        result = call_openai_compatible(
-            messages=[{"role": "user", "content": "hello"}],
-            model="test-model-id",
-            base_url="https://example.invalid/v1",
-            api_key="test-key",
-        )
+        with patch.dict(sys.modules, {"openai": fake_openai}):
+            result = call_openai_compatible(
+                messages=[{"role": "user", "content": "hello"}],
+                model="test-model-id",
+                base_url="https://example.invalid/v1",
+                api_key="test-key",
+            )
 
         self.assertEqual(result, "hello")
         openai_client.assert_called_once_with(

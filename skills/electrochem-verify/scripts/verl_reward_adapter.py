@@ -12,7 +12,7 @@ import json
 import re
 from typing import Any
 
-from comsol_mcp_interface import ComsolSimulationSpec, lint_simulation_spec
+from comsol_mcp_interface import audit_comsol_spec
 from verify_echem import audit_electrochemistry
 from verify_mass_energy import audit_mass_energy
 
@@ -33,17 +33,18 @@ def extract_json_payload(solution_str: str) -> dict[str, Any] | None:
     return None
 
 
-def verify_by_domain(domain: str, payload: dict[str, Any]) -> dict[str, Any]:
+def verify_by_domain(
+    domain: str, payload: dict[str, Any], required_checks: list[str] | None = None
+) -> dict[str, Any]:
     """Dispatch deterministic verification according to task domain."""
     if domain == "electrochemistry":
-        return audit_electrochemistry(payload).to_dict()
+        return audit_electrochemistry(payload, required_checks).to_dict()
     if domain in {"pem", "ptl_saf", "mass_energy"}:
         if "process_type" not in payload and domain in {"pem", "ptl_saf"}:
             payload = {**payload, "process_type": domain}
-        return audit_mass_energy(payload).to_dict()
+        return audit_mass_energy(payload, required_checks).to_dict()
     if domain == "comsol":
-        spec = ComsolSimulationSpec.from_dict(payload)
-        return lint_simulation_spec(spec).to_dict()
+        return audit_comsol_spec(payload, required_checks).to_dict()
     raise ValueError(f"Unsupported verification domain: {domain}")
 
 
@@ -71,7 +72,7 @@ def compute_score(
         }
 
     domain = (extra_info or {}).get("domain") or _infer_domain(data_source, payload)
-    report = verify_by_domain(domain, payload)
+    report = verify_by_domain(domain, payload, (extra_info or {}).get("required_checks"))
 
     # Mode A: Audit classification task (ground_truth asks whether a claim is valid/invalid)
     if isinstance(ground_truth, dict) and "expected_verdict" in ground_truth:

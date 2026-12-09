@@ -68,6 +68,7 @@ class AuditReport:
     blockers: list[Issue] = field(default_factory=list)
     warnings: list[Issue] = field(default_factory=list)
     computed: dict[str, Any] = field(default_factory=dict)
+    executed_checks: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -78,6 +79,7 @@ class AuditReport:
             "blockers": [asdict(b) for b in self.blockers],
             "warnings": [asdict(w) for w in self.warnings],
             "computed": self.computed,
+            "executed_checks": self.executed_checks,
         }
 
 
@@ -101,7 +103,49 @@ def convert_to_rhe(
     return potential_v + e_ref + nernst_ph_slope_v(temperature_k) * ph
 
 
-def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
+ECHEM_CHECKS = {"rhe_conversion", "ir_compensation", "overpotential", "fe_closure", "full_cell_ee"}
+ECHEM_RECOGNIZED_KEYS = {
+    "reaction", "polarity", "temperature_k", "ph", "pressurized", "reference_electrode",
+    "measured_potential_v", "reported_rhe_v", "current_ma", "current_density_ma_cm2",
+    "area_basis", "rs_ohm", "ir_compensation_fraction", "ir_corrected_potential_v",
+    "faradaic_efficiencies_pct", "cell_voltage_v", "reported_ee_pct", "external_heat_input",
+    "counter_electrode", "has_membrane_separator",
+}
+
+
+def add_missing_required_checks(
+    blockers: list[Issue],
+    executed_checks: set[str],
+    required_checks: list[str] | None,
+    payload: dict[str, Any],
+    recognized_keys: set[str],
+    check_kind: str = "physics",
+) -> None:
+    required = set(required_checks or [])
+    missing = sorted(required - executed_checks)
+    if not executed_checks and not missing:
+        missing = [f"at_least_one_{check_kind}_check"]
+    if missing:
+        recognized = sorted(key for key in payload if key in recognized_keys)
+        blockers.append(
+            Issue(
+                code="BLOCKER_MISSING_REQUIRED_CHECKS",
+                severity="BLOCKER",
+                message="Required physical checks were not executed; input may be incomplete or use an unsupported shape.",
+                evidence={
+                    "missing_checks": missing,
+                    "required_checks": sorted(required),
+                    "executed_checks": sorted(executed_checks),
+                    "recognized_top_level_keys": recognized,
+                    "provided_top_level_keys": sorted(str(key) for key in payload),
+                },
+            )
+        )
+
+
+def audit_electrochemistry(
+    payload: dict[str, Any], required_checks: list[str] | None = None
+) -> AuditReport:
     """Run deterministic L0/L1 electrochemistry physics and benchmark checks.
 
     Supported payload keys (all optional unless required for a specific check):
@@ -128,6 +172,7 @@ def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
     blockers: list[Issue] = []
     warnings: list[Issue] = []
     computed: dict[str, Any] = {}
+    executed_checks: set[str] = set()
 
     reaction = payload.get("reaction")
     bench = REACTION_BENCHMARKS.get(reaction) if isinstance(reaction, str) else None
@@ -246,6 +291,15 @@ def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
         v_rhe_effective = float(v_rhe_reported)
         computed["e_rhe_v"] = round(v_rhe_effective, 4)
 
+    if (
+        v_meas is not None
+        and isinstance(ref, str)
+        and ref in REFERENCE_POTENTIALS_V_VS_SHE
+        and (ref == "RHE" or ph is not None)
+        and "e_rhe_v" in computed
+    ):
+        executed_checks.add("rhe_conversion")
+
     # 3. iR compensation bounds & direction check
     rs_ohm = payload.get("rs_ohm")
     ir_frac = payload.get("ir_compensation_fraction")
@@ -300,6 +354,7 @@ def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
         and current_ma is not None
         and polarity in {"cathodic", "anodic"}
     ):
+        executed_checks.add("ir_compensation")
         ir_drop_v = (abs(float(current_ma)) / 1000.0) * float(rs_ohm) * float(ir_frac)
         expected_corr = v_rhe_effective + ir_drop_v if polarity == "cathodic" else v_rhe_effective - ir_drop_v
         computed["ir_drop_v"] = round(ir_drop_v, 4)
@@ -324,6 +379,7 @@ def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
 
     # 4. Overpotential thermodynamic sign check (half-cell)
     if bench is not None and v_rhe_effective is not None:
+        executed_checks.add("overpotential")
         e0_rhe = float(bench["e0_rhe_v"])
         overpotential_v = (e0_rhe - v_rhe_effective) if polarity == "cathodic" else (v_rhe_effective - e0_rhe)
         computed["e0_rhe_v"] = e0_rhe
@@ -351,6 +407,7 @@ def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
     fe_map = payload.get("faradaic_efficiencies_pct")
     fe_sum: float | None = None
     if isinstance(fe_map, dict) and fe_map:
+        executed_checks.add("fe_closure")
         for prod, val in fe_map.items():
             if not isinstance(val, (int, float)) or val < 0 or val > 105.0:
                 blockers.append(
@@ -441,6 +498,9 @@ def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
                     )
                 )
 
+            if ee_total_pct is not None:
+                executed_checks.add("full_cell_ee")
+
             reported_ee = payload.get("reported_ee_pct")
             if reported_ee is not None:
                 if float(reported_ee) > 100.0 and not external_heat:
@@ -484,6 +544,14 @@ def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
             )
         )
 
+    add_missing_required_checks(
+        blockers,
+        executed_checks,
+        required_checks,
+        payload,
+        ECHEM_RECOGNIZED_KEYS,
+    )
+
     # Score calculation: any blocker drops score to 0.0 (hard physics gate)
     if blockers:
         verdict = "FAIL"
@@ -506,6 +574,7 @@ def audit_electrochemistry(payload: dict[str, Any]) -> AuditReport:
         blockers=blockers,
         warnings=warnings,
         computed=computed,
+        executed_checks=sorted(executed_checks),
     )
 
 

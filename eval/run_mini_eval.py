@@ -91,9 +91,21 @@ def run_eval(
             prompt=task["prompt"],
             model_name=model_name,
         )
+        task_prompt = task["prompt"]
+        flat_fields = task.get("flat_fields", [])
+        required_checks = task.get("required_checks", [])
+        if flat_fields:
+            task_prompt += (
+                "\n\nInput contract: return one JSON object with these exact required top-level keys; "
+                "keep them flat and do not place them inside nested objects: "
+                + ", ".join(f"`{field}`" for field in flat_fields)
+                + "."
+            )
+        if required_checks:
+            task_prompt += " Required verifier checks: " + ", ".join(required_checks) + "."
         messages: list[dict[str, str]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": task["prompt"]},
+            {"role": "user", "content": task_prompt},
         ]
 
         for turn in range(max_turns):
@@ -123,7 +135,7 @@ def run_eval(
                 }
                 traj.add_turn({}, report, model_rationale=raw_reply[:300])
             else:
-                report = verify_by_domain(task["domain"], payload)
+                report = verify_by_domain(task["domain"], payload, required_checks)
                 traj.add_turn(payload, report, model_rationale=f"turn-{turn}")
 
             if report["passed"]:
