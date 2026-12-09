@@ -1,0 +1,22 @@
+# Python bytecode and test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local environment and package build artifacts
+.env
+.env.*
+!.env.example
+*.egg-info/
+build/
+dist/
+
+# Live evaluation outputs may contain model responses; review before sharing
+examples/live_eval_report.json
+examples/live_trajectories.jsonl
+
+# Editor and OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
