@@ -17,6 +17,15 @@ from typing import Any
 import numpy as np
 
 SCHEMA = "diagnose-lsv/0.1"
+TAFEL_MIN_DECADES = 1.5
+TAFEL_MIN_R2 = 0.99
+TAFEL_STABILITY_DELTA_B_MV = 10
+TAFEL_MULTI_SLOPE_DRIFT_MV = 20
+PH_TOL = 0.05
+TEMP_TOL_K = 1
+SCAN_RATE_TOL = 0.05
+RHE_TOL_MV = 5
+MECH_MIN_SLOPE_DIFF_MV = 30
 R = 8.314462618
 F = 96485.33212
 REF_SHE = {
@@ -302,8 +311,8 @@ def _compare_meta(m: dict[str, dict[str, Any]], report: Report) -> None:
             eid = report.evidence("meta", f"meta.*.{field}", "C1 必填字段不完整")
             report.reason(field, a[field], b[field], "required", eid)
             blocking = True
-    numeric_fields = {"ph_measured": (0.1, "ph_difference_gt_0.1"),
-                      "temperature_k": (1.0, "temperature_tol_1K")}
+    numeric_fields = {"ph_measured": (PH_TOL, f"ph_difference_gt_{PH_TOL}"),
+                      "temperature_k": (TEMP_TOL_K, "temperature_tol_1K")}
     for field in ("electrolyte", "ph_measured", "temperature_k", "scan_rate_mv_s",
                   "scan_direction", "cycle_index", "normalization_basis", "ir_corrected"):
         av, bv = a[field], b[field]
@@ -316,7 +325,7 @@ def _compare_meta(m: dict[str, dict[str, Any]], report: Report) -> None:
         elif field == "scan_rate_mv_s":
             x, y = _number(av), _number(bv)
             rule = "scan_rate_tol_5pct"
-            different = x is None or y is None or x <= 0 or y <= 0 or abs(x-y) / min(x, y) > 0.05
+            different = x is None or y is None or x <= 0 or y <= 0 or abs(x-y) / min(x, y) > SCAN_RATE_TOL
         else:
             rule = "same_value"
             different = av != bv
@@ -332,10 +341,10 @@ def _compare_meta(m: dict[str, dict[str, Any]], report: Report) -> None:
         blocking = True
     else:
         delta_mv = abs(off_a - off_b) * 1000
-        if delta_mv >= 5 and delta_mv <= 20:
+        if delta_mv >= RHE_TOL_MV and delta_mv <= 20:
             eid = report.evidence("conversion", "meta.*.reference_electrode", f"RHE 偏移差 {delta_mv:.3f} mV")
             report.flag("ref_offset", "warn", eid)
-            report.gap("better_control", "reference_offset", "5–20 mV 参比偏移",
+            report.gap("better_control", "reference_offset", f"{RHE_TOL_MV}–20 mV 参比偏移",
                        "校准后才可比绝对过电位或起始电位", eid)
         elif delta_mv > 20:
             eid = report.evidence("conversion", "meta.*.reference_electrode", f"RHE 偏移差 {delta_mv:.3f} mV")
@@ -347,12 +356,6 @@ def _compare_meta(m: dict[str, dict[str, Any]], report: Report) -> None:
             report.reason(field, a[field], b[field], "record_only", eid)
             # Record-only differences do not create an incomparable gap.
             report.data["gaps"].pop()
-    pa, pb = _number(a["ph_measured"]), _number(b["ph_measured"])
-    if pa is not None and pb is not None and 0.05 < abs(pa-pb) <= 0.1:
-        eid = report.evidence("meta", "meta.*.ph_measured", "实测 pH 差超出相同容差，但未达到硬阻断界")
-        report.flag("PH_TOLERANCE_BAND", "warn", eid)
-        report.gap("better_control", "ph_measured", "pH 差 0.05–0.1",
-                   "缩小 pH 差后复核 RHE 对齐", eid)
     if any(f["code"] in ("META_CONTRADICTION", "META_INVALID") for f in report.data["flags"]):
         blocking = True
     report.data["comparable"] = not blocking
@@ -472,8 +475,8 @@ def _tafel(group: str, scan: dict[str, Any], j: np.ndarray | None,
         return
     logj = np.log10(np.abs(j[mask]))
     potentials = e[mask]
-    if float(np.ptp(logj)) < 1.5:
-        eid = report.evidence("window", group, "可拟合域跨幅 <1.5 decade")
+    if float(np.ptp(logj)) < TAFEL_MIN_DECADES:
+        eid = report.evidence("window", group, f"可拟合域跨幅 <{TAFEL_MIN_DECADES} decade")
         report.gap("data_bad", f"{group}.tafel_span", "Tafel 跨幅不足", "扩展有效电流范围", eid)
         return
     candidates = []
@@ -492,13 +495,20 @@ def _tafel(group: str, scan: dict[str, Any], j: np.ndarray | None,
         eid = report.evidence("window", group, "无 ≥8 点的 1.0 decade 窗口")
         report.gap("data_bad", f"{group}.tafel_window", "无有效 Tafel 窗口", "增加电流采样", eid)
         return
+    best_r2 = max(candidate[0] for candidate in candidates)
+    candidates = [candidate for candidate in candidates if candidate[0] >= TAFEL_MIN_R2]
+    if not candidates:
+        eid = report.evidence("window", group, f"所有候选窗最高 R²={best_r2:.5f} < {TAFEL_MIN_R2}")
+        report.gap("data_bad", f"{group}.tafel_window", f"无窗口达标（R²<{TAFEL_MIN_R2}）",
+                   "复查原始数据或扩大有效扫描范围", eid)
+        return
     candidates.sort(key=lambda c: (-c[0], -c[1], c[2]))
     r2, _, start, indices, slope = candidates[0]
     count = max(1, math.ceil(len(indices) * 0.15))
     left = _fit(logj[indices[count:]], potentials[indices[count:]])
     right = _fit(logj[indices[:-count]], potentials[indices[:-count]])
-    stable = bool(left and right and abs(left[0] * 1000 - slope) < 10
-                  and abs(right[0] * 1000 - slope) < 10)
+    stable = bool(left and right and abs(left[0] * 1000 - slope) < TAFEL_STABILITY_DELTA_B_MV
+                  and abs(right[0] * 1000 - slope) < TAFEL_STABILITY_DELTA_B_MV)
     window = [float(np.min(potentials[indices])), float(np.max(potentials[indices]))]
     eid = report.evidence("window", group, f"log10|j|={start:.3f}..{start+1:.3f}; n={len(indices)}; R²={r2:.5f}")
     entry = {"b": slope if stable else None, "r2": r2, "window": window,
@@ -510,9 +520,9 @@ def _tafel(group: str, scan: dict[str, Any], j: np.ndarray | None,
     by_start = sorted(candidates, key=lambda c: c[2])
     if len(by_start) >= 5:
         pairs = [(x, y) for x in by_start for y in by_start
-                 if 0 < y[2] - x[2] <= 1.0 and 1.5 <= y[2] - x[2] + 1.0 <= 2.0]
+                 if 0 < y[2] - x[2] <= 1.0 and TAFEL_MIN_DECADES <= y[2] - x[2] + 1.0 <= 2.0]
         drift = [(abs(y[4] - x[4]) / (y[2] - x[2]), x, y) for x, y in pairs]
-        if drift and max(drift, key=lambda t: t[0])[0] > 20:
+        if drift and max(drift, key=lambda t: t[0])[0] > TAFEL_MULTI_SLOPE_DRIFT_MV:
             _, one, two = max(drift, key=lambda t: t[0])
             entry["b"] = None
             entry["segments"] = [
@@ -618,7 +628,7 @@ def _mechanism(m: dict[str, dict[str, Any]], report: Report) -> None:
         and abs(rs_a-rs_b)/min(rs_a, rs_b) < 0.2)
     control = all(m[k]["cross_condition_control_reproduced"] is True for k in ("a", "b"))
     eligible = (report.data["comparable"] and ir_ok and a["stable"] is True and b["stable"] is True
-                and diff is not None and diff >= 30 and diff > 20 and control)
+                and diff is not None and diff >= MECH_MIN_SLOPE_DIFF_MV and control)
     eid = report.evidence("mechanism", "a.csv,b.csv", "C6 五项触发条件逐项复核")
     result["evidence_id"] = eid
     if eligible:

@@ -78,6 +78,19 @@ class TestLSVDiagnostic(unittest.TestCase):
         self.assertTrue(d["comparable"])
         self.assertEqual(d["reversal"]["basis"]["geometric"], "A>B")
 
+    def test_tafel_below_r2_threshold_has_no_slope(self) -> None:
+        count = len(self.fx.rows["a"])
+        self.fx.rows["a"] = [
+            (potential + 0.004 * math.sin(2 * math.pi * 5 * i / (count - 1)), current)
+            for i, (potential, current) in enumerate(self.fx.rows["a"])
+        ]
+        d = self.fx.run()
+        self.assertGreater(d["tafel"]["candidates"], 0)
+        self.assertIsNone(d["tafel"]["a"]["b"])
+        self.assertIsNone(d["tafel"]["a"]["r2"])
+        self.assertTrue(any(g["field"] == "a.tafel_window" and
+                            g["why"] == "无窗口达标（R²<0.99）" for g in d["gaps"]))
+
     def test_scan_rate_mismatch_blocks_comparison(self) -> None:
         self.fx.meta["b"]["scan_rate_mv_s"] = 10.0
         d = self.fx.run()
@@ -85,15 +98,20 @@ class TestLSVDiagnostic(unittest.TestCase):
         self.assertFalse(d["comparable"])
         self.assertIsNone(d["reversal"]["basis"]["geometric"])
 
-    def test_ph_difference_above_point_one_blocks(self) -> None:
-        self.fx.meta["b"]["ph_measured"] = 7.2
-        self.assertEqual(self.fx.run()["verdict"], "BLOCK")
-
-    def test_ph_gray_band_warns(self) -> None:
-        self.fx.meta["b"]["ph_measured"] = 7.08
+    def test_ph_difference_within_tolerance_compares(self) -> None:
+        self.fx.meta["b"]["ph_measured"] = 7.04
         d = self.fx.run()
         self.assertTrue(d["comparable"])
-        self.assertIn("PH_TOLERANCE_BAND", self.codes(d))
+        self.assertFalse(any(r["field"] == "ph_measured" for r in d["reasons"]))
+
+    def test_ph_difference_above_tolerance_blocks(self) -> None:
+        for measured in (7.08, 7.2):
+            with self.subTest(ph_measured=measured):
+                self.fx.meta["b"]["ph_measured"] = measured
+                d = self.fx.run()
+                self.assertEqual(d["verdict"], "BLOCK")
+                self.assertFalse(d["comparable"])
+                self.assertTrue(any(r["field"] == "ph_measured" for r in d["reasons"]))
 
     def test_reference_or_unit_error_is_red(self) -> None:
         self.fx.meta["b"]["reference_fill"] = "unknown"
