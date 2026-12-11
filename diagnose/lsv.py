@@ -21,15 +21,33 @@ except ImportError:  # 零依赖环境：诊断层不把 numpy 变成必需
 HAS_NUMPY = np is not None
 
 SCHEMA = "diagnose-lsv/0.1"
-TAFEL_MIN_DECADES = 1.5
-TAFEL_MIN_R2 = 0.99
-TAFEL_STABILITY_DELTA_B_MV = 10
-TAFEL_MULTI_SLOPE_DRIFT_MV = 20
-PH_TOL = 0.05
-TEMP_TOL_K = 1
-SCAN_RATE_TOL = 0.05
-RHE_TOL_MV = 5
-MECH_MIN_SLOPE_DIFF_MV = 30
+
+
+def _load_criteria(path: Path) -> dict[str, float]:
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    criteria = {entry["key"]: entry["value"] for entry in entries}
+    required = (
+        "tafel.min_decades", "tafel.min_r2", "tafel.stability_delta_b",
+        "tafel.multi_slope_drift", "comparability.ph_tol",
+        "comparability.temp_tol_k", "comparability.scan_rate_pct",
+        "comparability.rhe_mv", "mechanism.min_slope_diff",
+    )
+    for key in required:
+        if key not in criteria:
+            raise KeyError(f"{path} 缺少判据 key: {key}")
+    return criteria
+
+
+_C = _load_criteria(Path(__file__).with_name("criteria.json"))
+TAFEL_MIN_DECADES = _C["tafel.min_decades"]
+TAFEL_MIN_R2 = _C["tafel.min_r2"]
+TAFEL_STABILITY_DELTA_B_MV = _C["tafel.stability_delta_b"]
+TAFEL_MULTI_SLOPE_DRIFT_MV = _C["tafel.multi_slope_drift"]
+PH_TOL = _C["comparability.ph_tol"]
+TEMP_TOL_K = _C["comparability.temp_tol_k"]
+SCAN_RATE_TOL = _C["comparability.scan_rate_pct"]
+RHE_TOL_MV = _C["comparability.rhe_mv"]
+MECH_MIN_SLOPE_DIFF_MV = _C["mechanism.min_slope_diff"]
 R = 8.314462618
 F = 96485.33212
 REF_SHE = {
@@ -316,7 +334,7 @@ def _compare_meta(m: dict[str, dict[str, Any]], report: Report) -> None:
             report.reason(field, a[field], b[field], "required", eid)
             blocking = True
     numeric_fields = {"ph_measured": (PH_TOL, f"ph_difference_gt_{PH_TOL}"),
-                      "temperature_k": (TEMP_TOL_K, "temperature_tol_1K")}
+                      "temperature_k": (TEMP_TOL_K, f"temperature_tol_{TEMP_TOL_K}K")}
     for field in ("electrolyte", "ph_measured", "temperature_k", "scan_rate_mv_s",
                   "scan_direction", "cycle_index", "normalization_basis", "ir_corrected"):
         av, bv = a[field], b[field]

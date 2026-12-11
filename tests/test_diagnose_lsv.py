@@ -114,6 +114,42 @@ class TestLSVDiagnostic(unittest.TestCase):
                 self.assertFalse(d["comparable"])
                 self.assertTrue(any(r["field"] == "ph_measured" for r in d["reasons"]))
 
+    def test_changed_criteria_file_changes_cli_behavior(self) -> None:
+        self.fx.meta["b"]["ph_measured"] = 7.08
+        self.assertFalse(self.fx.run()["comparable"])
+
+        package = self.folder / "diagnose"
+        package.mkdir()
+        for name in ("__init__.py", "lsv.py", "criteria.json"):
+            shutil.copy2(ROOT / "diagnose" / name, package / name)
+        criteria_path = package / "criteria.json"
+        criteria = json.loads(criteria_path.read_text(encoding="utf-8"))
+        next(row for row in criteria if row["key"] == "comparability.ph_tol")["value"] = 0.10
+        criteria_path.write_text(json.dumps(criteria), encoding="utf-8")
+        out = self.folder / "changed.json"
+        completed = subprocess.run(
+            [sys.executable, "-B", "-m", "diagnose.lsv",
+             "--a", str(self.fx.paths["a"]), "--b", str(self.fx.paths["b"]),
+             "--meta", str(self.fx.meta_path), "--out", str(self.folder / "changed.md"),
+             "--json", str(out)], cwd=self.folder, capture_output=True, text=True)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertTrue(json.loads(out.read_text(encoding="utf-8"))["comparable"])
+
+    def test_missing_criteria_key_fails_on_import(self) -> None:
+        package = self.folder / "diagnose"
+        package.mkdir()
+        for name in ("__init__.py", "lsv.py", "criteria.json"):
+            shutil.copy2(ROOT / "diagnose" / name, package / name)
+        criteria_path = package / "criteria.json"
+        criteria = json.loads(criteria_path.read_text(encoding="utf-8"))
+        criteria = [row for row in criteria if row["key"] != "tafel.min_r2"]
+        criteria_path.write_text(json.dumps(criteria), encoding="utf-8")
+        completed = subprocess.run(
+            [sys.executable, "-B", "-m", "diagnose.lsv"],
+            cwd=self.folder, capture_output=True, text=True)
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("tafel.min_r2", completed.stderr)
+
     def test_reference_or_unit_error_is_red(self) -> None:
         self.fx.meta["b"]["reference_fill"] = "unknown"
         d = self.fx.run()

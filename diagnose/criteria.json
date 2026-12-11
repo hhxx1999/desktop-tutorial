@@ -1,0 +1,11 @@
+[
+  {"key": "tafel.min_decades", "value": 1.5, "unit": "decade"},
+  {"key": "tafel.min_r2", "value": 0.99, "unit": "R2"},
+  {"key": "tafel.stability_delta_b", "value": 10, "unit": "mV/dec"},
+  {"key": "tafel.multi_slope_drift", "value": 20, "unit": "mV/dec/dec"},
+  {"key": "comparability.ph_tol", "value": 0.05, "unit": "pH"},
+  {"key": "comparability.temp_tol_k", "value": 1, "unit": "K"},
+  {"key": "comparability.scan_rate_pct", "value": 0.05, "unit": "fraction"},
+  {"key": "comparability.rhe_mv", "value": 5, "unit": "mV"},
+  {"key": "mechanism.min_slope_diff", "value": 30, "unit": "mV/dec"}
+]
