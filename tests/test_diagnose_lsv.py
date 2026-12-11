@@ -66,8 +66,15 @@ class Fixture:
 class TestLSVDiagnostic(unittest.TestCase):
     def setUp(self) -> None:
         self.folder = ROOT / "tests" / f"_lsv_case_{uuid.uuid4().hex}"
+        created = False
+
+        def cleanup() -> None:
+            if created:
+                shutil.rmtree(self.folder)
+
+        self.addCleanup(cleanup)
         self.folder.mkdir()
-        self.addCleanup(shutil.rmtree, self.folder)
+        created = True
         self.fx = Fixture(self.folder)
 
     def codes(self, report: dict) -> set[str]:
