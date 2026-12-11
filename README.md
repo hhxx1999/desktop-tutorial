@@ -1,6 +1,6 @@
 # electrochem-verify
 
-**Version: 0.2.0 (local upgrade, not yet tagged or pushed)**
+**Version: 0.2.0 (pushed at commit `9f7e0c7`; v0.2.0 live model evaluation has not been run yet)**
 
 > A zero-dependency Python toolkit for deterministic electrochemistry, energy-balance, COMSOL-input verification, research trajectories, and Agent Skills.
 
@@ -63,7 +63,7 @@ python skills/electrochem-verify/scripts/verify_comsol_artifacts.py --manifest e
 npx skills add hhxx1999/electrochem-verify --list
 ```
 
-The skill is in `skills/electrochem-verify/`. The install command uses the planned repository name `hhxx1999/electrochem-verify`; update it if that rename is not completed.
+The skill is in `skills/electrochem-verify/`, hosted at `hhxx1999/electrochem-verify`.
 
 ## Evaluation
 
@@ -99,7 +99,7 @@ python eval/run_mini_eval.py --mode openai --max-turns 3 --output examples/live_
 | `mock-agent-v1` | mock | `mini_bench_12.jsonl` (12 tasks) | 0/12 | 12/12 | 12 | 2026-12-09 |
 | `deepseek-v4-1-flash-261017` (Volcengine Ark OpenAI-compatible endpoint) | openai | `mini_bench_12.jsonl` (12 tasks) | 2/12 (16.67%) | 9/12 (75.0%) | 7 | 2026-12-09 |
 
-The strict-contract live run completed at `2026-12-09T07:04:14.348049Z` (China Standard Time: 2026-12-09 15:04:14). It achieved 2/12 Pass@1, 9/12 final passes, and 7 self-corrections. The three remaining failures were `echem-01`, `echem-03`, and `echem-05`: the model returned free-text reaction descriptions instead of the verifier's exact reaction labels, so polarity/benchmark-dependent iR or overpotential checks could not execute; Fail-Closed correctly blocked these cases. This indicates the task prompts should state accepted enum values more explicitly before comparing another live run. The earlier 10/12 Pass@1, 12/12 final result predates the strict input-contract changes and is not comparable. Live outputs may contain model responses, so `examples/live_eval_report.json` and `examples/live_trajectories.jsonl` are local generated artifacts and are ignored by Git; review and sanitize them before sharing.
+The strict-contract live run completed at `2026-12-09T07:04:14.348049Z` (China Standard Time: 2026-12-09 15:04:14). It achieved 2/12 Pass@1, 9/12 final passes, and 7 self-corrections. The three remaining failures were `echem-01`, `echem-03`, and `echem-05`: the model returned free-text reaction descriptions instead of the verifier's exact reaction labels, so polarity/benchmark-dependent iR or overpotential checks could not execute; Fail-Closed correctly blocked these cases. In v0.2.0 (`9f7e0c7`), `eval/run_mini_eval.py` (`SYSTEM_PROMPT`) was updated to list the accepted `reaction` and `reference_electrode` enum labels explicitly; a live model re-run on v0.2.0 has not been performed yet. The earlier 10/12 Pass@1, 12/12 final result predates the strict input-contract changes and is not comparable. Live outputs may contain model responses, so `examples/live_eval_report.json` and `examples/live_trajectories.jsonl` are local generated artifacts and are ignored by Git; review and sanitize them before sharing.
 
 ## `verl` reward adapter
 
