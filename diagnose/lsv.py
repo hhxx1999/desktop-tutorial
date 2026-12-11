@@ -14,7 +14,11 @@ import math
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # 零依赖环境：诊断层不把 numpy 变成必需
+    np = None
+HAS_NUMPY = np is not None
 
 SCHEMA = "diagnose-lsv/0.1"
 TAFEL_MIN_DECADES = 1.5

@@ -12,7 +12,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-from diagnose.lsv import diagnose
+from diagnose.lsv import HAS_NUMPY, diagnose
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -62,6 +62,7 @@ class Fixture:
         return diagnose(self.paths["a"], self.paths["b"], self.meta_path)[0]
 
 
+@unittest.skipUnless(HAS_NUMPY, "诊断层需要 numpy；零依赖环境跳过（不把 numpy 变必需）")
 class TestLSVDiagnostic(unittest.TestCase):
     def setUp(self) -> None:
         self.folder = ROOT / "tests" / f"_lsv_case_{uuid.uuid4().hex}"
