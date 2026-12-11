@@ -1,0 +1,180 @@
+{
+  "schema_version": "diagnose-lsv/0.1",
+  "input_hash": {
+    "a": "4a1b9cbeca3f43644dd0dbeb3a0149d117f1154079fc08a53358d675a35a0c4a",
+    "b": "1b64462699d3ba3e7d57ebc6183aeba915d1825174528d9d54fa04a6049600c9",
+    "meta": "fb60ba81492d776318b1ce0a11e28c47fabce9b3538e45c4c4a338072cd3ec6b"
+  },
+  "meta_echo": {
+    "a": {
+      "reference_electrode": "Ag/AgCl",
+      "reference_fill": "sat_KCl",
+      "ph_measured": 7.0,
+      "ph_method": "electrode",
+      "temperature_k": 298.15,
+      "electrolyte": "0.5 M H2SO4",
+      "scan_rate_mv_s": 5.0,
+      "scan_direction": "anodic",
+      "cycle_index": 3,
+      "ir_corrected": true,
+      "rs_ohm": 100.0,
+      "rs_method": "eis",
+      "current_convention": "anodic_positive",
+      "normalization_basis": "geometric",
+      "loading_mg_cm2": 1.0,
+      "area_cm2": 1.0,
+      "ecsa_cm2": 1.0,
+      "cdl_mf": null,
+      "c_dl_ref_uf_cm2": null,
+      "ecsa_method": "cdl",
+      "ecsa_uncertainty_pct": 5.0,
+      "substrate": "GC",
+      "counter_electrode": "Pt",
+      "rotation_rpm": 1600,
+      "cross_condition_control_reproduced": null,
+      "blank_csv": null,
+      "ph": null
+    },
+    "b": {
+      "reference_electrode": "Ag/AgCl",
+      "reference_fill": "sat_KCl",
+      "ph_measured": 7.0,
+      "ph_method": "electrode",
+      "temperature_k": 298.15,
+      "electrolyte": "0.5 M H2SO4",
+      "scan_rate_mv_s": 5.0,
+      "scan_direction": "anodic",
+      "cycle_index": 3,
+      "ir_corrected": true,
+      "rs_ohm": 100.0,
+      "rs_method": "eis",
+      "current_convention": "anodic_positive",
+      "normalization_basis": "geometric",
+      "loading_mg_cm2": 1.0,
+      "area_cm2": 1.0,
+      "ecsa_cm2": 1.0,
+      "cdl_mf": null,
+      "c_dl_ref_uf_cm2": null,
+      "ecsa_method": "cdl",
+      "ecsa_uncertainty_pct": 5.0,
+      "substrate": "GC",
+      "counter_electrode": "Pt",
+      "rotation_rpm": 1600,
+      "cross_condition_control_reproduced": null,
+      "blank_csv": null,
+      "ph": null
+    }
+  },
+  "verdict": "PASS",
+  "comparable": true,
+  "reasons": [],
+  "flags": [
+    {
+      "id": "F-01",
+      "code": "low_current_unverified",
+      "severity": "warn",
+      "group": "b",
+      "evidence_id": "E-2"
+    }
+  ],
+  "tafel": {
+    "a": {
+      "b": 69.99999999999997,
+      "r2": 1.0,
+      "window": [
+        0.1774979079497908,
+        0.24700000000000003
+      ],
+      "points": 114,
+      "stable": true,
+      "segments": null,
+      "evidence_id": "E-1"
+    },
+    "b": {
+      "b": 70.00000000000003,
+      "r2": 1.0,
+      "window": [
+        0.17073221757322177,
+        0.24023430962343098
+      ],
+      "points": 114,
+      "stable": true,
+      "segments": null,
+      "evidence_id": "E-3"
+    },
+    "candidates": 22
+  },
+  "reversal": {
+    "basis": {
+      "geometric": "A>B",
+      "loading": "A>B",
+      "ecsa": "A>B"
+    },
+    "range": null,
+    "range_unit": "mA/cm2",
+    "code": null,
+    "ecsa_uncertainty_pct": null,
+    "recommended_basis": "ecsa",
+    "evidence_id": "E-5"
+  },
+  "gaps": [
+    {
+      "code": "better_control",
+      "field": "b.blank_csv",
+      "why": "低电流段未经背景校正",
+      "answers": "补空白扫描",
+      "evidence_id": "E-2"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E-1",
+      "type": "window",
+      "ref": "a",
+      "note": "log10|j|=1.100..2.100; n=114; R²=1.00000"
+    },
+    {
+      "id": "E-2",
+      "type": "window",
+      "ref": "b",
+      "note": "<1 mA/cm² 且未给空白扫描"
+    },
+    {
+      "id": "E-3",
+      "type": "window",
+      "ref": "b",
+      "note": "log10|j|=0.909..1.909; n=114; R²=1.00000"
+    },
+    {
+      "id": "E-4",
+      "type": "mechanism",
+      "ref": "a.csv,b.csv",
+      "note": "C6 五项触发条件逐项复核"
+    },
+    {
+      "id": "E-5",
+      "type": "normalization",
+      "ref": "a.csv,b.csv",
+      "note": "未报告基准反转；详见三基准排序及缺口"
+    }
+  ],
+  "errors": [],
+  "ir": {
+    "a": {
+      "r_est_ohm": 0.2692556563463821,
+      "r2": 0.9990462477495913,
+      "points": 12
+    },
+    "b": {
+      "r_est_ohm": 0.3365695704329781,
+      "r2": 0.9990462477495913,
+      "points": 12
+    }
+  },
+  "mechanism": {
+    "slope_difference_mv_dec": 5.684341886080802e-14,
+    "hint": "斜率差 0.000 mV/dec（条件不足，不作机制解释）",
+    "hypotheses": [],
+    "evidence_id": "E-4"
+  }
+}
