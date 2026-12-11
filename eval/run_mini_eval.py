@@ -31,6 +31,9 @@ from verl_reward_adapter import extract_json_payload, verify_by_domain  # noqa: 
 SYSTEM_PROMPT = (
     "You are an electrochemistry and energy-systems researcher. "
     "Always reply with a single fenced ```json ... ``` block containing the requested scientific parameters. "
+    "Use exact supported reaction labels: HER, OER, CO, HCOOH, CH4, C2H4, C2H5OH, n-C3H7OH. "
+    "Use exact supported reference_electrode labels: SHE, NHE, RHE, Ag/AgCl_sat, Ag/AgCl_3.5M, Ag/AgCl_3M, SCE, Hg/HgO_1M_KOH, Hg/Hg2SO4_sat. "
+    "Keep every field flat at the JSON top level; do not invent aliases. "
     "Ensure thermodynamic consistency, exact reference-electrode conversions, mass/energy conservation, and valid SI units."
 )
 

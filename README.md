@@ -1,10 +1,14 @@
 # electrochem-verify
 
+**Version: 0.2.0 (local upgrade, not yet tagged or pushed)**
+
 > A zero-dependency Python toolkit for deterministic electrochemistry, energy-balance, COMSOL-input verification, research trajectories, and Agent Skills.
 
 `electrochem-verify` helps researchers and AI4S workflows catch physically impossible or incomplete claims before they become prose, figures, or expensive simulations. It checks common electrochemical calculations (RHE conversion, iR compensation, overpotential, Faradaic-efficiency closure, and full-cell energy efficiency), PEM and power-to-liquid mass/energy balances, and COMSOL simulation specifications.
 
 The project also includes a small evaluation harness and a `verl`-compatible reward adapter. These tools provide deterministic feedback for research-agent workflows; they do not replace experimental validation or a production COMSOL solve.
+
+Version 0.2.0 adds a configurable TEA reporting-basis and recalculation-agreement gate, plus license-free reconciliation of sanitized COMSOL run manifests, artifact fingerprints, and solver/post-processing logs.
 
 ## Design principles
 
@@ -39,6 +43,18 @@ PowerShell examples:
 
 ```powershell
 '{"model_type":"pem_cell","temperature_k":333.15,"membrane_thickness_m":0.000127,"channel_length_m":0.05,"exchange_current_density_a_m2":10.0,"transfer_coefficient":0.5,"electrolyte_conductivity_s_m":10.0,"diffusion_coeff_m2_s":2e-9,"inlet_velocity_m_s":0.05,"applied_current_density_a_m2":10000.0,"mesh_elements":20000,"relative_tolerance":1e-5,"mesh_independence_checked":true}' | python skills/electrochem-verify/scripts/comsol_mcp_interface.py --mock-solve
+```
+
+Run the TEA basis/recalculation audit:
+
+```powershell
+python skills/electrochem-verify/scripts/verify_tea.py --input examples/tea_sample.json
+```
+
+Run the sanitized COMSOL artifact audit. This fixture intentionally fails because scale-10 post-processing reports a voltage-expression error despite solver exit code 0:
+
+```powershell
+python skills/electrochem-verify/scripts/verify_comsol_artifacts.py --manifest examples/comsol_artifact_demo/manifest.json --root examples/comsol_artifact_demo
 ```
 
 ### Install the Agent Skill
@@ -103,6 +119,10 @@ result = compute_score(
 2. Electrochemical reference potentials and thermodynamic benchmarks use documented standard-state assumptions; non-standard activities, pressure, and electrolyte effects may require additional inputs.
 3. `MockComsolMCPClient` is a simplified deterministic surrogate marked `is_mock=true`. It is not a COMSOL solve. A real solve requires a separately configured COMSOL MCP integration.
 4. Benchmark tasks are authored examples, not an independent scientific test set.
+
+## Engineering Provenance & Boundaries
+
+This repository extracts a license-free, public verification layer from the author's electrochemistry, techno-economic assessment (TEA), and COMSOL batch-run verification practice. It checks declared assumptions, deterministic calculations, output-file fingerprints, and solver/post-processing logs. It does not embed or replace commercial COMSOL software, a real `.mph` model, or a licensed solver run. The repository contains no commercial `.mph` files or copyrighted original paper PDFs/figures; the COMSOL artifact demo uses synthetic text fixtures. Passing these checks is evidence only for the checks listed in the report, not proof that a process model, experiment, or economic conclusion is valid.
 
 ## License
 

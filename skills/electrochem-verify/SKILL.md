@@ -4,7 +4,7 @@ description: Deterministic physics, conservation, and experimental-benchmark aud
 license: MIT
 compatibility: Requires Python 3.10+ (standard library only for L0/L1 checks and L2 mock protocol).
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   domain: "electrochemistry-ai4s"
 ---
 
@@ -29,6 +29,8 @@ Load reference files **on demand only** when the task touches that topic:
 |---|---|
 | RHE/reference conversion, iR compensation, FE closure, CO2RR/HER/OER equilibrium potentials, reviewer red flags | `references/electrochem-red-flags.md` |
 | COMSOL multiphysics model parameters, boundary conditions, dimensionless numbers, mesh/solver convergence audit | `references/comsol-sim-protocol.md` |
+| TEA reporting basis, recalculation agreement, and point-versus-range delivery | `references/tea-audit-basis.md` |
+| COMSOL batch-run output manifest, file fingerprints, solver/post-processing logs | `scripts/verify_comsol_artifacts.py` |
 
 ## 4-Step Execution Workflow
 
@@ -37,6 +39,8 @@ Identify which verification layer applies:
 - **L0/L1 Electrochemistry Benchmark**: `scripts/verify_echem.py`
 - **L1 Mass & Energy Balance (PEM H2 / CO2RR / PtL-SAF)**: `scripts/verify_mass_energy.py`
 - **L2 COMSOL Multiphysics Parameter Lint / MCP Mock**: `scripts/comsol_mcp_interface.py`
+- **TEA Reporting Basis & Recalculation Audit**: `scripts/verify_tea.py`
+- **COMSOL Run Artifact Reconciliation (license-free, text manifest only)**: `scripts/verify_comsol_artifacts.py`
 - **Research Trajectory Logging (Optional, for multi-turn self-correction)**: `scripts/trajectory_logger.py`
 
 Extract only explicitly stated values into a JSON payload. Keep missing fields as `null`.
@@ -48,6 +52,8 @@ Execute the relevant script via CLI (pass JSON via stdin or file):
 python scripts/verify_echem.py --input case.json
 python scripts/verify_mass_energy.py --input process.json
 python scripts/comsol_mcp_interface.py --input sim_params.json --mock-solve
+python scripts/verify_tea.py --input tea.json
+python scripts/verify_comsol_artifacts.py --manifest run-manifest.json --root sanitized-run/
 ```
 
 ### Step 3: Interpret Diagnostics & Suggest Minimal Physical Fix

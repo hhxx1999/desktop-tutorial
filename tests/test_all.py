@@ -27,6 +27,8 @@ from run_mini_eval import call_openai_compatible, run_eval  # noqa: E402
 from trajectory_logger import ResearchTrajectory, append_trajectory_jsonl, summarize_trajectories_jsonl  # noqa: E402
 from verify_echem import audit_electrochemistry, convert_to_rhe  # noqa: E402
 from verify_mass_energy import audit_mass_energy  # noqa: E402
+from verify_tea import audit_tea  # noqa: E402
+from verify_comsol_artifacts import audit_artifacts, sha16  # noqa: E402
 from verl_reward_adapter import compute_score, verify_by_domain  # noqa: E402
 
 
@@ -347,6 +349,90 @@ class TestElectrochemVerify(unittest.TestCase):
         self.assertFalse(r_bad["passed"])
         self.assertEqual(r_good["score"], 1.0)
         self.assertTrue(r_good["passed"])
+
+    def test_tea_basis_and_recalculation_point_pass(self) -> None:
+        report = audit_tea({
+            "reference_year": 2025, "electricity_price_usd_per_kwh": 0.05,
+            "plant_scale": "1000 kg SAF/h", "system_boundary": "cradle-to-gate process blocks A-C",
+            "capex_basis": "installed cost, USD 2025", "lifetime_years": 20,
+            "discount_rate": 0.08, "reported_value": 2.01, "recalculated_value": 2.0,
+        })
+        self.assertTrue(report.passed)
+        self.assertEqual(report.computed["delivery_mode"], "point")
+        self.assertEqual(report.executed_checks, ["tea_recalculation_agreement"])
+
+    def test_tea_missing_basis_fails_closed(self) -> None:
+        report = audit_tea({"reported_value": 1.0, "recalculated_value": 1.0})
+        self.assertFalse(report.passed)
+        self.assertEqual(report.score, 0.0)
+        self.assertIn("BLOCKER_TEA_MISSING_BASIS", {b["code"] for b in report.blockers})
+
+    def test_tea_invalid_basis_type_fails_closed(self) -> None:
+        report = audit_tea({"reference_year": "2025", "electricity_price_usd_per_kwh": -0.1,
+                            "plant_scale": "1 kt/y", "system_boundary": "gate-to-gate", "capex_basis": "USD 2025",
+                            "lifetime_years": 20, "reported_value": 1.0, "recalculated_value": 1.0})
+        self.assertFalse(report.passed)
+        blocker = next(b for b in report.blockers if b["code"] == "BLOCKER_TEA_MISSING_BASIS")
+        self.assertEqual(set(blocker["evidence"]["invalid_fields"]), {"reference_year", "electricity_price_usd_per_kwh"})
+
+    def test_tea_three_percent_requires_interval_and_warns(self) -> None:
+        common = {"reference_year": 2025, "electricity_price_usd_per_kwh": 0.05,
+                  "plant_scale": "1000 kg/h", "system_boundary": "gate-to-gate", "capex_basis": "USD 2025",
+                  "lifetime_years": 20, "reported_value": 103.0, "recalculated_value": 100.0}
+        blocked = audit_tea(common)
+        self.assertFalse(blocked.passed)
+        self.assertIn("BLOCKER_TEA_RANGE_REQUIRED", {b["code"] for b in blocked.blockers})
+        allowed = audit_tea({**common, "reported_interval": {"lower": 99.0, "upper": 104.0}})
+        self.assertTrue(allowed.passed)
+        self.assertEqual(allowed.verdict, "PASS_WITH_WARNINGS")
+        self.assertEqual(allowed.computed["delivery_mode"], "interval_only")
+
+    def test_tea_twenty_five_percent_difference_blocked(self) -> None:
+        payload = {"reference_year": 2025, "electricity_price_usd_per_kwh": 0.05,
+                   "plant_scale": "1000 kg/h", "system_boundary": "gate-to-gate", "capex_basis": "USD 2025",
+                   "discount_rate": 0.08, "reported_value": 125.0, "recalculated_value": 100.0}
+        report = audit_tea(payload)
+        self.assertFalse(report.passed)
+        self.assertEqual(report.score, 0.0)
+        self.assertIn("BLOCKER_TEA_RECALCULATION_DIVERGENCE", {b["code"] for b in report.blockers})
+
+    def test_tea_reward_adapter_dispatch(self) -> None:
+        payload = {"reference_year": 2025, "electricity_price_usd_per_kwh": 0.05,
+                   "plant_scale": "1000 kg/h", "system_boundary": "gate-to-gate", "capex_basis": "USD 2025",
+                   "lifetime_years": 20, "reported_value": 100.0, "recalculated_value": 100.0}
+        result = compute_score("tea_cost_audit", json.dumps(payload), extra_info={"domain": "tea"})
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["diagnostics"]["executed_checks"], ["tea_recalculation_agreement"])
+
+    def test_comsol_artifact_manifest_reconciles_and_catches_postprocess_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = []
+            for mult in (1, 10, 100):
+                artifact = root / f"result-{mult}.txt"
+                artifact.write_text(f"synthetic sanitized output multiplier={mult}\n", encoding="utf-8")
+                log = root / f"run-{mult}.log"
+                fixture_log = REPO_ROOT / "examples" / "comsol_artifact_demo" / f"run-scale-{mult}.log"
+                log.write_bytes(fixture_log.read_bytes())
+                cases.append({"case_id": f"scale-{mult}", "exit_code": 0,
+                              "files": [{"path": artifact.name, "bytes": artifact.stat().st_size, "sha16": sha16(artifact)}],
+                              "logs": [log.name]})
+            report = audit_artifacts({"cases": cases}, root)
+            self.assertFalse(report["passed"])
+            self.assertEqual(report["computed"]["case_count"], 3)
+            fatal = next(b for b in report["blockers"] if b["code"] == "BLOCKER_COMSOL_FATAL_LOG")
+            self.assertEqual(fatal["evidence"]["case_id"], "scale-10")
+
+    def test_comsol_artifact_checksum_drift_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            artifact = root / "out.txt"
+            artifact.write_text("original", encoding="utf-8")
+            expected = {"path": "out.txt", "bytes": artifact.stat().st_size, "sha16": sha16(artifact)}
+            artifact.write_text("changed", encoding="utf-8")
+            report = audit_artifacts({"cases": [{"case_id": "x", "exit_code": 0, "files": [expected], "logs": []}]}, root)
+            self.assertFalse(report["passed"])
+            self.assertIn("BLOCKER_COMSOL_ARTIFACT_DRIFT", {b["code"] for b in report["blockers"]})
 
     def test_trajectory_logger_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

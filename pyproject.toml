@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "electrochem-verify"
-version = "0.1.0"
-description = "Tiered deterministic physics verifier, research trajectory logger, and Agent Skill for electrochemistry, energy conversion, and multiphysics simulation."
+version = "0.2.0"
+description = "Fail-closed physics, TEA, artifact-provenance verifier, research trajectory logger, and Agent Skill for electrochemistry and multiphysics simulation."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

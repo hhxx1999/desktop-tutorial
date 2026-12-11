@@ -15,6 +15,8 @@ from typing import Any
 from comsol_mcp_interface import audit_comsol_spec
 from verify_echem import audit_electrochemistry
 from verify_mass_energy import audit_mass_energy
+from verify_tea import audit_tea
+from verify_comsol_artifacts import audit_artifacts
 
 _JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
@@ -45,6 +47,17 @@ def verify_by_domain(
         return audit_mass_energy(payload, required_checks).to_dict()
     if domain == "comsol":
         return audit_comsol_spec(payload, required_checks).to_dict()
+    if domain == "tea":
+        return audit_tea(payload).to_dict()
+    if domain == "comsol_artifacts":
+        root = payload.get("root")
+        manifest = payload.get("manifest")
+        if not isinstance(root, str) or not isinstance(manifest, dict):
+            return {"passed": False, "verdict": "FAIL", "score": 0.0,
+                    "blockers": [{"code": "BLOCKER_COMSOL_INVALID_MANIFEST", "message": "comsol_artifacts requires root and manifest."}],
+                    "warnings": [], "computed": {}, "executed_checks": []}
+        from pathlib import Path
+        return audit_artifacts(manifest, Path(root))
     raise ValueError(f"Unsupported verification domain: {domain}")
 
 
@@ -108,7 +121,11 @@ def compute_score(
 def _infer_domain(data_source: str, payload: dict[str, Any]) -> str:
     ds = (data_source or "").lower()
     if "comsol" in ds or "mesh_elements" in payload:
+        if "artifact" in ds or "manifest" in ds:
+            return "comsol_artifacts"
         return "comsol"
+    if "tea" in ds or "reference_year" in payload:
+        return "tea"
     if "saf" in ds or "saf_output_kg_per_h" in payload:
         return "ptl_saf"
     if "pem" in ds or "specific_energy_kwh_per_kg_h2" in payload:

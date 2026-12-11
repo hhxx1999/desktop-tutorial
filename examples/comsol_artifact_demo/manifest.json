@@ -1,0 +1,9 @@
+{
+  "schema_version": "1.0",
+  "description": "Synthetic sanitized three-scale fixture; the solver exits zero but scale 10 post-processing fails.",
+  "cases": [
+    {"case_id": "scale-1", "exit_code": 0, "files": [{"path": "result-scale-1.txt", "bytes": 39, "sha16": "D93FCBAB637413BF"}], "logs": ["run-scale-1.log"]},
+    {"case_id": "scale-10", "exit_code": 0, "files": [{"path": "result-scale-10.txt", "bytes": 40, "sha16": "BE33D038C9BE5E24"}], "logs": ["run-scale-10.log"]},
+    {"case_id": "scale-100", "exit_code": 0, "files": [{"path": "result-scale-100.txt", "bytes": 41, "sha16": "15A48DBA84EF3212"}], "logs": ["run-scale-100.log"]}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "reference_year": 2025,
+  "electricity_price_usd_per_kwh": 0.05,
+  "plant_scale": "1000 kg SAF per hour",
+  "system_boundary": "gate-to-gate, including electrolyzer, CO2 conversion, and product separation",
+  "capex_basis": "installed CAPEX, USD 2025",
+  "lifetime_years": 20,
+  "discount_rate": 0.08,
+  "reported_value": 2.01,
+  "recalculated_value": 2.0,
+  "metric": "USD per kg SAF"
+}
