@@ -1,6 +1,6 @@
 # electrochem-verify
 
-**Version: 0.2.0 (tag `v0.2.0`; strict-contract live re-run on 2026-12-11: 4/12 Pass@1, 12/12 final)**
+**Version: 0.2.1 (tag `v0.2.1`; strict-contract live re-run on 2026-12-11: 4/12 Pass@1, 12/12 final)**
 
 > A zero-dependency Python toolkit for deterministic electrochemistry, energy-balance, COMSOL-input verification, research trajectories, and Agent Skills.
 

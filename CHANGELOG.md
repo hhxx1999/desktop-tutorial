@@ -2,7 +2,7 @@
 
 本仓此前没有 changelog；本文件自 2026-12-11 起记录变更。
 
-## Unreleased
+## [0.2.1] - 2026-12-11
 
 - `diagnose/lsv.py`：阈值改为在 import 期从 `diagnose/criteria.json` 读取（单一口径来源）。
   缺文件 ⇒ `FileNotFoundError`，缺 key ⇒ `KeyError`，都是显式失败，不静默回落到默认值。

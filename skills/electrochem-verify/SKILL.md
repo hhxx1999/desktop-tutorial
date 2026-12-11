@@ -4,7 +4,7 @@ description: Deterministic physics, conservation, and experimental-benchmark aud
 license: MIT
 compatibility: Requires Python 3.10+ (standard library only for L0/L1 checks and L2 mock protocol).
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   domain: "electrochemistry-ai4s"
 ---
 
